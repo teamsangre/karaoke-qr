@@ -140,7 +140,7 @@ const params = new URLSearchParams(window.location.search);
 const roomParam = params.get('sala');
 const PREFIX = 'karaoke-party-qr-';
 function extractYouTubeID(url) {
-const regExp = /(?:youtube.com/(?:[^/]+/.+/|(?:v|e(?:mbed)?)/|.*[?&]v=)|youtu.be/)([^"&?/\s]{11})/;
+const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
 const match = url.match(regExp);
 return match ? match[1] : null;
 }
@@ -195,7 +195,7 @@ if (!roomParam) {
 document.getElementById('host-view').style.display = 'grid';
 const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
 document.getElementById('display-room-code').textContent = roomCode;
-const joinUrl = ${window.location.origin}${window.location.pathname}?sala=${roomCode};
+const joinUrl = window.location.origin + window.location.pathname + '?sala=' + roomCode;
 new QRCode(document.getElementById('qrcode'), {
 text: joinUrl,
 width: 150,
@@ -245,7 +245,7 @@ onStateChange: (event) => {
 if (event.data === YT.PlayerState.ENDED) playNext();
 },
 onError: (event) => {
-document.getElementById('current-song-title').textContent = ⚠️ Video no disponible para insertar (código ${event.data}). Saltando...;
+document.getElementById('current-song-title').textContent = '⚠️ Video no disponible para insertar (código ' + event.data + '). Saltando...';
 setTimeout(() => playNext(), 1500);
 }
 }
@@ -266,7 +266,7 @@ return;
 const next = queue.shift();
 isPlaying = true;
 renderQueue();
-document.getElementById('current-song-title').textContent = 🎤 ${next.singer} — ${next.title};
+document.getElementById('current-song-title').textContent = '🎤 ' + next.singer + ' — ' + next.title;
 if (player && typeof player.loadVideoById === 'function') {
 player.loadVideoById(next.videoId);
 } else {
@@ -297,7 +297,7 @@ list.innerHTML = '';
 queue.forEach((item, index) => {
 const li = document.createElement('li');
 li.className = 'queue-item';
-li.innerHTML = <div> <small>${index + 1}. ${item.singer}</small> <span>${item.title}</span> </div> <button type="button" tabindex="0" class="btn-small focusable" onclick="removeSong(${index})">✕</button>;
+li.innerHTML = '<div><small>' + (index + 1) + '. ' + item.singer + '</small><span>' + item.title + '</span></div><button type="button" tabindex="0" class="btn-small focusable" onclick="removeSong(' + index + ')">✕</button>';
 list.appendChild(li);
 });
 }
@@ -322,7 +322,7 @@ let conn;
 peer.on('open', () => {
 conn = peer.connect(PREFIX + roomParam.toUpperCase());
 conn.on('open', () => {
-statusEl.textContent = ✅ Conectado a la sala ${roomParam.toUpperCase()};
+statusEl.textContent = '✅ Conectado a la sala ' + roomParam.toUpperCase();
 });
 conn.on('error', () => {
 statusEl.textContent = '❌ Error al conectar con la pantalla';
@@ -341,15 +341,15 @@ if (!conn || !conn.open) {
 alert('Aún no estás conectado a la pantalla.');
 return;
 }
-let title = Vídeo (${videoId});
+let title = 'Vídeo (' + videoId + ')';
 try {
-const res = await fetch(https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId});
+const res = await fetch('https://noembed.com/embed?url=https://www.youtube.com/watch?v=' + videoId);
 const json = await res.json();
 if (json.title) title = json.title;
 } catch (e) {}
 conn.send({ type: 'add_song', videoId, singer, title });
 urlInput.value = '';
-alert(¡"${title}" añadida a la cola!);
+alert('¡"' + title + '" añadida a la cola!');
 };
 window.sendCommand = function (action) {
 if (conn && conn.open) conn.send({ type: 'command', action });
