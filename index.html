@@ -1,0 +1,304 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Karaoke Party QR</title>
+  <!-- PeerJS para conexión directa TV <-> Móviles -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- QRCodeJS para generar el código QR -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --accent: #ec4899;
+      --accent-2: #8b5cf6;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; overflow-x: hidden; }
+
+    /* --- VISTA HOST (TV / PANTALLA PRINCIPAL) --- */
+    #host-view { display: none; height: 100vh; grid-template-columns: 1fr 340px; gap: 16px; padding: 16px; }
+    .player-section { display: flex; flex-direction: column; gap: 12px; background: #000; border-radius: 16px; overflow: hidden; position: relative; }
+    #yt-player { width: 100%; height: 100%; border: none; }
+    .now-playing-bar {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.9));
+      padding: 16px 20px; display: flex; justify-content: space-between; align-items: center;
+      pointer-events: none;
+    }
+    .sidebar { background: var(--panel); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+    .qr-card { background: #fff; color: #0f172a; border-radius: 12px; padding: 12px; text-align: center; }
+    #qrcode { display: flex; justify-content: center; margin: 8px auto; }
+    .room-code { font-size: 1.5rem; font-weight: 800; letter-spacing: 3px; color: var(--accent); }
+    .queue-title { font-size: 1.1rem; font-weight: 700; display: flex; justify-content: space-between; }
+    .queue-list { list-style: none; display: flex; flex-direction: column; gap: 8px; flex: 1; overflow-y: auto; }
+    .queue-item { background: rgba(255,255,255,0.06); padding: 10px 12px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .queue-item small { color: var(--accent); font-weight: 600; display: block; }
+    .btn-small { background: rgba(255,255,255,0.12); border: none; color: #fff; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+    .btn-small:hover { background: var(--accent); }
+
+    /* Reacciones flotantes */
+    .reaction-float {
+      position: fixed; bottom: 80px; font-size: 3rem; pointer-events: none;
+      animation: floatUp 2.5s ease-out forwards; z-index: 999;
+    }
+    @keyframes floatUp {
+      0% { transform: translateY(0) scale(0.8); opacity: 1; }
+      100% { transform: translateY(-350px) scale(1.4); opacity: 0; }
+    }
+
+    /* --- VISTA MÓVIL (MANDO INVITADO) --- */
+    #mobile-view { display: none; max-width: 480px; margin: 0 auto; padding: 20px; flex-direction: column; gap: 16px; }
+    .card { background: var(--panel); padding: 18px; border-radius: 16px; display: flex; flex-direction: column; gap: 12px; }
+    h1 { font-size: 1.4rem; background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    input {
+      width: 100%; padding: 12px 14px; border-radius: 10px; border: 1px solid #334155;
+      background: #0f172a; color: #fff; font-size: 1rem;
+    }
+    button.primary {
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      color: #fff; border: none; padding: 14px; border-radius: 10px; font-weight: 700; font-size: 1rem; cursor: pointer;
+    }
+    .controls-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .btn-ctrl { background: #334155; color: #fff; border: none; padding: 12px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+    .status-badge { font-size: 0.85rem; color: #4ade80; text-align: center; }
+
+    @media (max-width: 820px) {
+      #host-view { grid-template-columns: 1fr; grid-template-rows: 50vh 1fr; height: auto; min-height: 100vh; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PANTALLA PRINCIPAL (TV / HOST) -->
+  <div id="host-view">
+    <div class="player-section">
+      <div id="yt-player"></div>
+      <div class="now-playing-bar">
+        <div>
+          <span style="color:var(--accent); font-weight:700; font-size:0.85rem;">CANTANDO AHORA</span>
+          <h2 id="current-song-title">Esperando canciones... Escanea el QR</h2>
+        </div>
+        <button class="btn-small" onclick="playNext()">⏭ Siguiente</button>
+      </div>
+    </div>
+
+    <div class="sidebar">
+      <div class="qr-card">
+        <p style="font-size:0.8rem; font-weight:700;">ESCANEA PARA PEDIR CANCIÓN</p>
+        <div id="qrcode"></div>
+        <div class="room-code" id="display-room-code">----</div>
+      </div>
+
+      <div class="queue-title">
+        <span>Cola de Karaoke</span>
+        <span id="queue-count">0</span>
+      </div>
+      <ul class="queue-list" id="queue-list"></ul>
+    </div>
+  </div>
+
+  <!-- PANTALLA MÓVIL (MANDO INVITADO) -->
+  <div id="mobile-view">
+    <div class="card">
+      <h1>🎤 Mando Karaoke</h1>
+      <p class="status-badge" id="conn-status">Conectando a la sala...</p>
+      <input type="text" id="singer-name" placeholder="Tu nombre (ej. Carlos)" maxlength="20" />
+      <input type="url" id="yt-url" placeholder="Pega aquí el enlace de YouTube..." />
+      <button class="primary" onclick="sendSong()">➕ Añadir a la cola</button>
+    </div>
+
+    <div class="card">
+      <p style="font-weight:700; font-size:0.95rem;">Controles y Reacciones</p>
+      <div class="controls-grid">
+        <button class="btn-ctrl" onclick="sendCommand('toggle')">⏯ Play/Pausa</button>
+        <button class="btn-ctrl" onclick="sendCommand('skip')">⏭ Saltar</button>
+        <button class="btn-ctrl" onclick="sendReaction('👏')">👏 Aplausos</button>
+        <button class="btn-ctrl" onclick="sendReaction('🔥')">🔥 Fuego</button>
+        <button class="btn-ctrl" onclick="sendReaction('🎤')">🎤 Ídolo</button>
+        <button class="btn-ctrl" onclick="sendReaction('❤️')">❤️ Love</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- API de YouTube IFrame -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('sala');
+    const PREFIX = 'karaoke-party-qr-';
+
+    // Utilidad para extraer el ID de cualquier enlace de YouTube
+    function extractYouTubeID(url) {
+      const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+      const match = url.match(regExp);
+      return match ? match[1] : null;
+    }
+
+    // ==========================================
+    // MODO 1: PANTALLA PRINCIPAL (HOST / TV)
+    // ==========================================
+    let player;
+    let queue = [];
+    let isPlaying = false;
+
+    if (!roomParam) {
+      document.getElementById('host-view').style.display = 'grid';
+      const roomCode = Math.random().toString(36).substring(2, 6).toUpperCase();
+      document.getElementById('display-room-code').textContent = roomCode;
+
+      // Generar URL y QR para los teléfonos
+      const joinUrl = `${window.location.origin}${window.location.pathname}?sala=${roomCode}`;
+      new QRCode(document.getElementById('qrcode'), {
+        text: joinUrl,
+        width: 150,
+        height: 150
+      });
+
+      // Iniciar PeerJS como Host
+      const peer = new Peer(PREFIX + roomCode);
+      peer.on('connection', (conn) => {
+        conn.on('data', (data) => {
+          if (data.type === 'add_song') {
+            queue.push({ videoId: data.videoId, singer: data.singer || 'Invitado', title: data.title || data.videoId });
+            renderQueue();
+            if (!isPlaying) playNext();
+          } else if (data.type === 'command') {
+            if (data.action === 'skip') playNext();
+            if (data.action === 'toggle' && player) {
+              const state = player.getPlayerState();
+              state === 1 ? player.pauseVideo() : player.playVideo();
+            }
+          } else if (data.type === 'reaction') {
+            spawnReaction(data.emoji);
+          }
+        });
+      });
+
+      window.onYouTubeIframeAPIReady = function () {
+        player = new YT.Player('yt-player', {
+          height: '100%',
+          width: '100%',
+          playerVars: { autoplay: 1, rel: 0, modestbranding: 1 },
+          events: {
+            onStateChange: (event) => {
+              // 0 = vídeo terminado -> pasa automáticamente al siguiente
+              if (event.data === YT.PlayerState.ENDED) playNext();
+            },
+            onError: () => {
+              // Si un vídeo tiene bloqueo de inserción, salta al siguiente
+              playNext();
+            }
+          }
+        });
+      };
+
+      window.playNext = function () {
+        if (queue.length === 0) {
+          isPlaying = false;
+          document.getElementById('current-song-title').textContent = 'Cola vacía — ¡Pide una canción con el QR!';
+          return;
+        }
+        const next = queue.shift();
+        isPlaying = true;
+        renderQueue();
+        document.getElementById('current-song-title').textContent = `🎤 ${next.singer} — ${next.title}`;
+        if (player && player.loadVideoById) {
+          player.loadVideoById(next.videoId);
+        }
+      };
+
+      function renderQueue() {
+        const list = document.getElementById('queue-list');
+        document.getElementById('queue-count').textContent = queue.length;
+        list.innerHTML = '';
+        queue.forEach((item, index) => {
+          const li = document.createElement('li');
+          li.className = 'queue-item';
+          li.innerHTML = `
+            <div>
+              <small>${index + 1}. ${item.singer}</small>
+              <span>${item.title}</span>
+            </div>
+            <button class="btn-small" onclick="removeSong(${index})">✕</button>
+          `;
+          list.appendChild(li);
+        });
+      }
+
+      window.removeSong = function (index) {
+        queue.splice(index, 1);
+        renderQueue();
+      };
+
+      function spawnReaction(emoji) {
+        const el = document.createElement('div');
+        el.className = 'reaction-float';
+        el.textContent = emoji;
+        el.style.left = Math.floor(Math.random() * 70 + 10) + '%';
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 2500);
+      }
+
+    } else {
+      // ==========================================
+      // MODO 2: MANDO MÓVIL (INVITADO)
+      // ==========================================
+      document.getElementById('mobile-view').style.display = 'flex';
+      const statusEl = document.getElementById('conn-status');
+      const peer = new Peer();
+      let conn;
+
+      peer.on('open', () => {
+        conn = peer.connect(PREFIX + roomParam.toUpperCase());
+        conn.on('open', () => {
+          statusEl.textContent = `✅ Conectado a la sala ${roomParam.toUpperCase()}`;
+        });
+        conn.on('error', () => {
+          statusEl.textContent = '❌ Error al conectar con la pantalla';
+          statusEl.style.color = '#f87171';
+        });
+      });
+
+      window.sendSong = async function () {
+        const urlInput = document.getElementById('yt-url');
+        const singer = document.getElementById('singer-name').value.trim() || 'Invitado';
+        const videoId = extractYouTubeID(urlInput.value.trim());
+
+        if (!videoId) {
+          alert('Pega un enlace válido de YouTube.');
+          return;
+        }
+        if (!conn || !conn.open) {
+          alert('Aún no estás conectado a la pantalla.');
+          return;
+        }
+
+        // Obtener el título real del vídeo usando oEmbed (gratis y sin API Key)
+        let title = `Vídeo (${videoId})`;
+        try {
+          const res = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
+          const json = await res.json();
+          if (json.title) title = json.title;
+        } catch (e) {}
+
+        conn.send({ type: 'add_song', videoId, singer, title });
+        urlInput.value = '';
+        alert(`¡"${title}" añadida a la cola!`);
+      };
+
+      window.sendCommand = function (action) {
+        if (conn && conn.open) conn.send({ type: 'command', action });
+      };
+
+      window.sendReaction = function (emoji) {
+        if (conn && conn.open) conn.send({ type: 'reaction', emoji });
+      };
+    }
+  </script>
+</body>
+</html>
