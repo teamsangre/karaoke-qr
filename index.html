@@ -249,7 +249,16 @@ let pendingVideoId = null;
 let tvmode = false;
 let lastFocus = null;
 
+function fsActive() {
+  return !!document.fullscreenElement || !!document.webkitFullscreenElement ||
+    document.getElementById('player-container').classList.contains('pseudo-fs');
+}
+
 function focusables() {
+  const container = document.getElementById('player-container');
+  if (!roomParam && fsActive()) {
+    return Array.from(container.querySelectorAll('.focusable')).filter(el => el.offsetParent !== null && !el.disabled);
+  }
   const view = roomParam ? document.getElementById('mobile-view') : document.getElementById('host-view');
   return Array.from(view.querySelectorAll('.focusable')).filter(el => el.offsetParent !== null && !el.disabled);
 }
@@ -357,9 +366,7 @@ document.addEventListener('keydown', function (e) {
   }
 
   if (isBack) {
-    const fs = document.fullscreenElement || document.webkitFullscreenElement;
-    const pseudo = document.getElementById('player-container').classList.contains('pseudo-fs');
-    if (fs || pseudo) { e.preventDefault(); toggleFullscreen(); }
+    if (fsActive()) { e.preventDefault(); toggleFullscreen(); }
     return;
   }
 
@@ -391,9 +398,11 @@ if (!roomParam) {
   const qr = new QRCode(document.getElementById('qrcode'), { text: ' ', width: 150, height: 150 });
   const conns = new Map();
   const QUALITY_LABEL = { medium: '360p', hd720: '720p' };
+  const container = document.getElementById('player-container');
   let roomCode = null;
   let quality = 'medium';
   let isFs = false;
+  let manualExit = false;
   let enforcedFor = null;
   let lastCmdAt = 0;
 
@@ -472,42 +481,58 @@ if (!roomParam) {
     }, 1500);
   }
 
-  window.toggleFullscreen = async function () {
-    const container = document.getElementById('player-container');
-    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-
-    if (fsEl || container.classList.contains('pseudo-fs')) {
-      if (fsEl) {
-        try {
-          if (document.exitFullscreen) await document.exitFullscreen();
-          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
-        } catch (e) {}
+  async function enterFs() {
+    if (fsActive()) return;
+    const canNative = navigator.userActivation ? navigator.userActivation.isActive : false;
+    if (canNative) {
+      try {
+        if (container.requestFullscreen) await container.requestFullscreen();
+        else if (container.webkitRequestFullscreen) container.webkitRequestFullscreen();
+        else throw new Error('sin api');
+        isFs = true;
+        manualExit = false;
+        broadcastState();
+        return;
+      } catch (e) {
+        log('fullscreen nativo rechazado');
       }
-      container.classList.remove('pseudo-fs');
-      isFs = false;
-      broadcastState();
-      ensureFocus();
-      return;
     }
-
-    try {
-      if (container.requestFullscreen) await container.requestFullscreen();
-      else if (container.webkitRequestFullscreen) container.webkitRequestFullscreen();
-      else throw new Error('sin api');
-      isFs = true;
-    } catch (err) {
-      container.classList.add('pseudo-fs');
-      isFs = true;
-      log('fullscreen real rechazado, modo simulado');
-    }
+    container.classList.add('pseudo-fs');
+    isFs = true;
+    manualExit = false;
     broadcastState();
-    ensureFocus();
+  }
+
+  async function exitFs() {
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (fsEl) {
+      try {
+        if (document.exitFullscreen) await document.exitFullscreen();
+        else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      } catch (e) {}
+    }
+    container.classList.remove('pseudo-fs');
+    isFs = false;
+    broadcastState();
+  }
+
+  window.toggleFullscreen = async function () {
+    if (fsActive()) {
+      manualExit = true;
+      await exitFs();
+      ensureFocus();
+    } else {
+      await enterFs();
+      ensureFocus();
+    }
   };
 
   document.addEventListener('fullscreenchange', () => {
     const on = !!document.fullscreenElement;
-    const pseudo = document.getElementById('player-container').classList.contains('pseudo-fs');
-    if (isFs !== (on || pseudo)) { isFs = on || pseudo; broadcastState(); }
+    const pseudo = container.classList.contains('pseudo-fs');
+    const active = on || pseudo;
+    manualExit = !active;
+    if (isFs !== active) { isFs = active; broadcastState(); }
   });
 
   function startHost(code, attempt) {
@@ -663,6 +688,7 @@ if (!roomParam) {
               enforcedFor = vid;
               applyQuality(quality, false);
             }
+            if (playing && !manualExit && !fsActive()) enterFs();
             ensureFocus();
           }
         },
@@ -699,14 +725,20 @@ if (!roomParam) {
       enforcedFor = null;
       if (player && typeof player.stopVideo === 'function') player.stopVideo();
       document.getElementById('current-song-title').textContent = 'Cola vacía — ¡Pide una canción con el QR!';
+      if (!manualExit) exitFs();
       broadcastState();
       ensureFocus();
       return;
     }
+
     const next = queue.shift();
     playing = next;
     isPlaying = true;
     enforcedFor = null;
+    manualExit = false;
+
+    enterFs();
+
     renderQueue();
     broadcastState();
     document.getElementById('current-song-title').textContent = '🎤 ' + next.singer + ' — ' + next.title;
@@ -744,7 +776,7 @@ if (!roomParam) {
     el.className = 'reaction-float';
     el.textContent = emoji;
     el.style.left = Math.floor(Math.random() * 70 + 10) + '%';
-    const layer = document.fullscreenElement || document.webkitFullscreenElement || document.getElementById('player-container');
+    const layer = document.fullscreenElement || document.webkitFullscreenElement || container;
     layer.appendChild(el);
     setTimeout(() => el.remove(), 2500);
   }
