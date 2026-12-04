@@ -106,11 +106,11 @@ color: #fff; border: none; padding: 14px; border-radius: 10px; font-weight: 700;
 position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(120%);
 background: #0f172a; border: 1px solid var(--accent); color: #fff;
 padding: 12px 18px; border-radius: 999px; font-weight: 600; font-size: 0.9rem;
-transition: transform 0.25s ease; z-index: 1000; max-width: 90vw; text-align: center;
+transition: transform 0.25s ease; z-index: 9500; max-width: 90vw; text-align: center;
 }
 #toast.show { transform: translateX(-50%) translateY(0); }
 #debug {
-display: none; position: fixed; top: 8px; left: 8px; z-index: 2000;
+display: none; position: fixed; top: 8px; left: 8px; z-index: 9600;
 max-width: 46vw; max-height: 42vh; overflow: hidden;
 background: rgba(0,0,0,0.78); border: 1px solid #334155; border-radius: 8px;
 padding: 8px 10px; font: 11px/1.45 ui-monospace, monospace; color: #a7f3d0;
@@ -352,7 +352,7 @@ document.addEventListener('keydown', function (e) {
 
   const container = document.getElementById('player-container');
   const wasHidden = fsActive() && !container.classList.contains('ui-visible');
-  if (fsActive()) showControls();
+  if (fsActive() && typeof showControls === 'function') showControls();
 
   if (dir) {
     e.preventDefault();
@@ -362,7 +362,8 @@ document.addEventListener('keydown', function (e) {
     }
     if (wasHidden) {
       const list = focusables();
-      if (list.length) list[0].focus();
+      const target = lastFocus && list.includes(lastFocus) ? lastFocus : list[0];
+      if (target) target.focus();
       return;
     }
     spatialMove(dir);
@@ -374,7 +375,12 @@ document.addEventListener('keydown', function (e) {
       if (roomParam && (active.id === 'yt-url' || active.id === 'singer-name')) { e.preventDefault(); sendSong(); }
       return;
     }
-    if (wasHidden) { const list = focusables(); if (list.length) list[0].focus(); return; }
+    if (wasHidden) {
+      const list = focusables();
+      const target = lastFocus && list.includes(lastFocus) ? lastFocus : list[0];
+      if (target) target.focus();
+      return;
+    }
     if (active && active.classList.contains('focusable')) { e.preventDefault(); active.click(); }
     return;
   }
@@ -421,11 +427,15 @@ if (!roomParam) {
   let lastCmdAt = 0;
   let hideTimer = null;
 
+  function isPausedState() {
+    return !!player && typeof player.getPlayerState === 'function' && player.getPlayerState() === 2;
+  }
+
   function showControls(autoHide = true) {
     if (!fsActive()) return;
     container.classList.add('ui-visible');
     clearTimeout(hideTimer);
-    if (autoHide) hideTimer = setTimeout(hideControls, 3000);
+    if (autoHide && !isPausedState()) hideTimer = setTimeout(hideControls, 3000);
   }
 
   function hideControls() {
@@ -660,13 +670,13 @@ if (!roomParam) {
 
         if (data.type === 'quality') {
           if (!QUALITY_LABEL[data.value]) return;
-          if (!allowCmd()) return;
+          if (!allowCmd()) { broadcastState(); return; }
           applyQuality(data.value);
           return;
         }
 
         if (data.type === 'fullscreen') {
-          if (!allowCmd()) return;
+          if (!allowCmd()) { broadcastState(); return; }
           toggleFullscreen();
           return;
         }
