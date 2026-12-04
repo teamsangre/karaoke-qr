@@ -353,6 +353,7 @@ document.addEventListener('keydown', function (e) {
   const container = document.getElementById('player-container');
   const wasHidden = fsActive() && !container.classList.contains('ui-visible');
   if (fsActive() && typeof showControls === 'function') showControls();
+  if (typeof tryNativeUpgrade === 'function') tryNativeUpgrade();
 
   if (dir) {
     e.preventDefault();
@@ -426,6 +427,29 @@ if (!roomParam) {
   let enforcedFor = null;
   let lastCmdAt = 0;
   let hideTimer = null;
+  let upgradeTried = false;
+
+  /* Intenta pasar del fullscreen simulado al nativo en el primer gesto.
+     El nativo sí tapa la barra del navegador. */
+  function tryNativeUpgrade() {
+    if (upgradeTried) return;
+    if (document.fullscreenElement || document.webkitFullscreenElement) return;
+    if (!container.classList.contains('pseudo-fs')) return;
+    upgradeTried = true;
+    const req = container.requestFullscreen || container.webkitRequestFullscreen;
+    if (!req) return;
+    try {
+      const r = req.call(container, { navigationUI: 'hide' });
+      if (r && typeof r.then === 'function') {
+        r.then(() => {
+          container.classList.remove('pseudo-fs');
+          log('ascenso a fullscreen nativo OK');
+        }).catch(() => log('ascenso a fullscreen nativo denegado'));
+      }
+    } catch (e) {
+      log('ascenso lanzó excepción');
+    }
+  }
 
   function isPausedState() {
     return !!player && typeof player.getPlayerState === 'function' && player.getPlayerState() === 2;
@@ -446,8 +470,8 @@ if (!roomParam) {
     if (a && a.classList && a.classList.contains('focusable') && container.contains(a)) a.blur();
   }
 
-  container.addEventListener('pointermove', () => showControls());
-  container.addEventListener('pointerdown', () => showControls());
+  container.addEventListener('pointermove', () => { showControls(); tryNativeUpgrade(); });
+  container.addEventListener('pointerdown', () => { showControls(); tryNativeUpgrade(); });
   container.addEventListener('click', () => showControls());
 
   function allowCmd() {
@@ -548,6 +572,7 @@ if (!roomParam) {
     document.body.classList.add('fs-active');
     isFs = true;
     manualExit = false;
+    upgradeTried = false;
     broadcastState();
     hideControls();
   }
@@ -997,7 +1022,7 @@ else {
 
   window.sendReaction = function (emoji) {
     const now = Date.now();
-    if (now - lastReaction < 200) return;
+    if (lastReaction && now - lastReaction < 200) return;
     lastReaction = now;
     sendTo(conn, { type: 'reaction', emoji });
   };
